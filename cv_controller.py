@@ -23,7 +23,36 @@ hands = mp_hands.Hands(
     min_tracking_confidence=0.5
 )
 
-cap = cv2.VideoCapture(0) # 0 biasanya webcam default
+def list_available_cameras():
+    """Cek kamera yang tersedia (index 0-3)."""
+    available_cameras = []
+    for i in range(4):
+        cap = cv2.VideoCapture(i)
+        if cap.isOpened():
+            available_cameras.append(i)
+            cap.release()
+    return available_cameras
+
+# --- PILIH KAMERA ---
+print("Mencari kamera...")
+cameras = list_available_cameras()
+
+if not cameras:
+    print("Tidak ada kamera yang terdeteksi!")
+    exit()
+
+print(f"Kamera tersedia di index: {cameras}")
+if len(cameras) == 1:
+    cam_index = cameras[0]
+    print(f"Menggunakan kamera default: {cam_index}")
+else:
+    try:
+        cam_index = int(input("Pilih index kamera yang ingin digunakan: "))
+    except ValueError:
+        cam_index = 0
+        print("Input tidak valid, menggunakan default 0.")
+
+cap = cv2.VideoCapture(cam_index)
 last_cmd = "STOP"
 
 def kirim(cmd):
@@ -57,17 +86,33 @@ while cap.isOpened():
 
     command = "STOP" # Default jika tangan tidak ada
 
-    if results.multi_hand_landmarks:
-        for hand_landmarks in results.multi_hand_landmarks:
+    if results.multi_hand_landmarks and results.multi_handedness:
+        for hand_landmarks, handedness in zip(results.multi_hand_landmarks, results.multi_handedness):
             mp_drawing.draw_landmarks(image, hand_landmarks, mp_hands.HAND_CONNECTIONS)
+            
+            # Label Tangan: "Left" atau "Right"
+            # Note: MediaPipe sering terbalik jika kamera di-flip. 
+            # Jika di-flip horizontal (mirror), "Right" di layar adalah tangan Kanan user.
+            hand_label = handedness.classification[0].label 
             
             fingers = []
             
             # Titik ujung jari: [Jempol(4), Telunjuk(8), Tengah(12), Manis(16), Kelingking(20)]
-            if hand_landmarks.landmark[4].x < hand_landmarks.landmark[3].x:
-                fingers.append(1) # Terbuka
+            
+            # 1. Cek Jempol (Logika X / Horizontal)
+            # Logic tergantung tangan Kanan atau Kiri
+            if hand_label == "Right":
+                # Tangan Kanan: Jempol ada di sebelah KIRI jari lain (X lebih kecil)
+                if hand_landmarks.landmark[4].x < hand_landmarks.landmark[3].x:
+                    fingers.append(1)
+                else:
+                    fingers.append(0)
             else:
-                fingers.append(0) # Tertutup
+                # Tangan Kiri: Jempol ada di sebelah KANAN jari lain (X lebih besar)
+                if hand_landmarks.landmark[4].x > hand_landmarks.landmark[3].x:
+                    fingers.append(1)
+                else:
+                    fingers.append(0)
 
             # Di layar, Y=0 itu paling atas. Jadi makin kecil Y, makin tinggi posisinya.
             tips = [8, 12, 16, 20]
@@ -92,8 +137,9 @@ while cap.isOpened():
                 command = "MUNDUR" # 3 Jari atau Pose Telepon
             
             # Tampilkan teks di layar
-            cv2.rectangle(image, (0,0), (200, 60), (0,0,0), -1)
-            cv2.putText(image, command, (10, 40), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
+            cv2.rectangle(image, (0,0), (250, 80), (0,0,0), -1)
+            cv2.putText(image, f"{hand_label}: {total_fingers} Jari", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+            cv2.putText(image, command, (10, 70), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
             
             kirim(command)
 
